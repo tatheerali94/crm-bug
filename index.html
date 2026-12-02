@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM Bug Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a QA team's daily tool, dense and exact
+   IDEA a site engineer's punch list pinned on a concrete wall: tagged items moving left to right until signed off
+   PICTURE the live board itself, plus one stacked severity bar of everything still open
+   COLOUR white / black, concrete planes, safety yellow only on "New bug"; severity reds to greys as data
+   TYPE Hanken Grotesk 700 titles + Hanken Grotesk text
+   LAYOUT title + figures across the top, toolbar, board full width; phone: title, figures, toolbar, swipeable columns */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ededea);--mute:light-dark(#5c5c58,#a6a6a0);--plane:light-dark(#e4e4e0,#262624);--card:light-dark(#ffffff,#2f2f2c);--line:light-dark(#cfcfca,#3d3d3a);--acc:#ffe600;--blk:#c8102e;--crit:#e8590c;--maj:#2f5fc4;--min:#6b8794;--tri:#a3a39d;--ok:#1f7a4d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+.band{padding:clamp(20px,3vw,36px) max(4vw,16px)}
+header.band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px 40px;align-items:end;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:700;text-wrap:balance}
+.sub{color:var(--mute);margin:8px 0 0}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.fig b{display:block;font-size:clamp(26px,3vw,36px);line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.fig span{font-size:13px;color:var(--mute)}
+.sevbar{grid-column:1/-1;display:flex;height:14px;background:var(--plane);margin-top:6px}
+.sevbar i{display:block;height:100%}
+.legend{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute)}
+.sw{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:0}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:16px;padding-bottom:16px;background:var(--bg);position:sticky;top:0;z-index:5;border-bottom:1px solid var(--line)}
+.tools input[type=search]{flex:1 1 220px;height:44px;padding:0 14px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+select{height:44px;padding:0 10px;border:1px solid var(--line);background:var(--bg);font-size:15px}
+.btn{height:44px;padding:0 16px;border:1px solid var(--ink);background:var(--bg);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{background:var(--plane)}
+.btn.go{background:var(--acc);color:#111;border-color:#111}
+.btn.go:hover{filter:brightness(.95)}
+.btn.ghost{border-color:var(--line)}
+.btn.warn{border-color:var(--blk);color:var(--blk)}
+.seg{display:flex;border:1px solid var(--ink)}
+.seg button{height:42px;padding:0 14px;border:0;background:var(--bg);cursor:pointer;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--maj);outline-offset:2px}
+.note{margin:0;padding:10px max(4vw,16px);background:var(--plane);font-size:14px}
+.note:empty{display:none}
+main{padding-top:20px;padding-bottom:48px}
+.board{display:grid;grid-template-columns:repeat(4,minmax(260px,1fr));gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.col{background:var(--plane);padding:12px;min-height:420px;scroll-snap-align:start;display:flex;flex-direction:column;gap:10px}
+.col.over{outline:2px dashed var(--ink);outline-offset:-4px}
+.col h2{font-size:15px;margin:2px 2px 4px;display:flex;justify-content:space-between;font-weight:700}
+.col h2 span{color:var(--mute);font-weight:500}
+.empty{color:var(--mute);font-size:14px;padding:20px 8px;text-align:center;border:1px dashed var(--line)}
+.card{background:var(--card);border:1px solid var(--line);padding:12px;cursor:pointer;display:grid;gap:8px;text-align:left;width:100%}
+.card:hover{border-color:var(--ink)}
+.card.dragging{opacity:.4}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.key{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.ttl{font-weight:600;font-size:15px;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
+.chip{border:1px solid var(--line);padding:1px 7px;font-size:12px;white-space:nowrap;color:var(--ink)}
+.sev{display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap}
+.av{margin-left:auto;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:11px;font-weight:700}
+.av.none{background:transparent;border:1px dashed var(--mute)}
+.ro{color:var(--blk);font-weight:600}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:8px;white-space:nowrap;cursor:pointer;user-select:none}
+td{border-bottom:1px solid var(--line);padding:10px 8px;vertical-align:top}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--plane)}
+.nw{white-space:nowrap}
+.scrim{position:fixed;inset:0;background:rgb(0 0 0/.35);z-index:20}
+aside{position:fixed;top:0;right:0;bottom:0;width:min(620px,100%);background:var(--bg);z-index:21;overflow-y:auto;overflow-x:hidden;border-left:1px solid var(--ink);display:flex;flex-direction:column}
+[hidden]{display:none!important}
+.dh{position:sticky;top:0;background:var(--bg);display:flex;gap:10px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);z-index:2}
+.dh h2{margin:0;font-size:18px;flex:1}
+.db{padding:20px;display:grid;gap:16px}
+label{display:grid;gap:5px;font-size:14px;font-weight:600}
+label small{font-weight:400;color:var(--mute)}
+.f input,.f textarea,.f select{width:100%;border:1px solid var(--line);background:var(--bg);font-size:16px;padding:10px 12px;font-weight:400}
+.f input,.f select{height:44px;padding-block:0}
+.f textarea{min-height:88px;resize:vertical;line-height:1.45}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.err{color:var(--blk);font-size:14px;margin:0}
+.att{display:flex;flex-wrap:wrap;gap:10px}
+.att figure{margin:0;width:120px;display:grid;gap:4px;font-size:12px}
+.att img{width:120px;height:80px;object-fit:cover;border:1px solid var(--line);background:var(--plane)}
+.att .x{border:0;background:none;color:var(--blk);cursor:pointer;padding:0;text-align:left;font-size:12px}
+.drop{position:relative;border:1px dashed var(--mute);padding:14px;font-size:14px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sec h3{font-size:15px;margin:8px 0;padding-top:16px;border-top:1px solid var(--line)}
+.cm{padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.cm p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.hist{list-style:none;padding:0;margin:0;font-size:14px;color:var(--mute);display:grid;gap:6px}
+.hist b{color:var(--ink);font-weight:600}
+.acts{display:flex;flex-wrap:wrap;gap:10px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;display:flex;gap:14px;align-items:center;z-index:30;max-width:calc(100% - 32px);font-size:15px}
+.toast button{background:none;border:0;color:var(--acc);font-weight:700;cursor:pointer;min-height:36px}
+.samp{font-size:13px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.att img{cursor:zoom-in}
+.lb{position:fixed;inset:0;background:rgb(0 0 0/.85);z-index:40;display:grid;place-items:center;padding:16px;cursor:zoom-out}
+.lb img{max-width:100%;max-height:100%;object-fit:contain;background:#fff}
+.busy{opacity:.6;pointer-events:none}
+.samp button{border:0;background:none;text-decoration:underline;color:var(--ink);cursor:pointer;font-size:13px;min-height:32px}
+@media(max-width:900px){header.band{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(4,85%)}.g3{grid-template-columns:minmax(0,1fr)}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 4px}.stack td::before{content:attr(data-l);color:var(--mute);font-size:13px}.tools{position:static}}
+@media(prefers-reduced-motion:no-preference){aside{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div>
+    <h1>CRM Bug Desk</h1>
+    <p class="sub">Bugs found while testing the support-ticket CRM, from report to retest.</p>
+  </div>
+  <div class="figs" id="figs" aria-live="polite"></div>
+</header>
+<p class="note" id="note" role="status"></p>
+<div class="tools band">
+  <input type="search" id="q" placeholder="Search bugs, steps, labels…  ( / )" aria-label="Search bugs">
+  <select id="fsev" aria-label="Filter by severity"><option value="">All severities</option></select>
+  <select id="fmod" aria-label="Filter by module"><option value="">All modules</option></select>
+  <select id="fwho" aria-label="Filter by assignee"><option value="">Anyone</option></select>
+  <div class="seg" role="group" aria-label="View">
+    <button id="vb" aria-pressed="true">Board</button><button id="vl" aria-pressed="false">List</button>
+  </div>
+  <button class="btn" id="pdf">Export PDF</button>
+  <button class="btn ghost" id="exp">CSV</button>
+  <button class="btn go" id="new">+ New bug</button>
+</div>
+<main class="band">
+  <p class="samp" id="samp" hidden>Sample bugs are shown so you can see the desk working. <button id="clrs">Remove sample bugs</button></p>
+  <div id="view"></div>
+</main>
+<div class="scrim" id="scrim" hidden></div>
+<aside id="dr" hidden aria-modal="true" role="dialog" aria-labelledby="dt">
+  <div class="dh"><h2 id="dt">New bug</h2><button class="btn ghost" id="cls" aria-label="Close">Close</button></div>
+  <div class="db" id="dbody"></div>
+</aside>
+<div class="lb" id="lb" hidden role="dialog" aria-label="Screenshot"><img id="lbi" alt="Screenshot full size"></div>
+<div class="toast" id="toast" hidden><span id="tmsg"></span><button id="tundo">Undo</button></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST=['Open','In progress','Retest','Closed'];
+const SEV=['Blocker','Critical','Major','Minor','Trivial'];
+const SEVC={Blocker:'var(--blk)',Critical:'var(--crit)',Major:'var(--maj)',Minor:'var(--min)',Trivial:'var(--tri)'};
+const PRI=['P1 Urgent','P2 High','P3 Medium','P4 Low'];
+const TYPES=['Bug','UI issue','Performance','Security','Data issue','Improvement'];
+const MODS=['Tickets','Customers & contacts','Login & roles','Search & filters','Notifications','Dashboard & reports','Forms & validation','Other'];
+const LS='crm-bugdesk-v1';
+let bugs=[],col=null,dbh=null,user=null,me=null,myName='',canWrite=true,assets=null,dl=null,local=false;
+const shots={};const LSS=LS+'-shots';
+let names={},view='board',sort={k:'n',d:-1},cur=null,att=[],undo=null,tt=null,delArm=false;
+const F={q:'',sev:'',mod:'',who:''};
+
+const ago=t=>{if(!t)return '';const s=(Date.now()-t)/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';if(s<604800)return Math.floor(s/86400)+'d ago';return new Date(t).toLocaleDateString()};
+const who=id=>!id?'Someone':id===me?'You':(names[id]||'Someone');
+const ini=n=>n?n.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase():'';
+const opts=(a,v)=>a.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('');
+const sevTag=s=>`<span class="sev"><i class="sw" style="background:${SEVC[s]||'var(--tri)'}"></i>${esc(s)}</span>`;
+const note=t=>{$('#note').textContent=t||''};
+
+function toast(msg,fn){clearTimeout(tt);$('#tmsg').textContent=msg;undo=fn||null;$('#tundo').hidden=!fn;$('#toast').hidden=false;tt=setTimeout(()=>{$('#toast').hidden=true;undo=null},6000)}
+
+function lsLoad(){try{return JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){return []}}
+function lsSave(){try{localStorage.setItem(LS,JSON.stringify(bugs))}catch(e){}}
+async function put(b){
+  if(col){try{await col.doc(b.key).set(b)}catch(e){fail(e)}}
+  else{const i=bugs.findIndex(x=>x.key===b.key);if(i>=0)bugs[i]=b;else bugs.push(b);lsSave();render()}
+}
+async function del(key){
+  if(col){try{await col.doc(key).delete()}catch(e){fail(e)}}
+  else{bugs=bugs.filter(x=>x.key!==key);lsSave();render()}
+}
+function fail(e){
+  if(e&&e.code==='invalid_argument'){canWrite=false;applyPerm();render();return}
+  if(e&&e.code==='quota_exceeded')note('The bug store is full. Delete closed or sample bugs to make room.');
+  else note('That change did not save'+(e&&e.code?' ('+e.code+')':'')+'. Try again.');
+}
+
+function filtered(){
+  const q=F.q.toLowerCase();
+  return bugs.filter(b=>(!F.sev||b.sev===F.sev)&&(!F.mod||b.mod===F.mod)&&(!F.who||(F.who==='-'?!b.who:b.who===F.who))&&
+    (!q||[b.key,b.title,b.desc,b.steps,b.exp,b.act,b.env,b.who,(b.labels||[]).join(' '),...(b.comments||[]).map(c=>c.t)].join(' ').toLowerCase().includes(q)));
+}
+
+function figs(){
+  const open=bugs.filter(b=>b.status!=='Closed');
+  const hot=open.filter(b=>b.sev==='Blocker'||b.sev==='Critical').length;
+  const rt=bugs.filter(b=>b.status==='Retest').length;
+  const cl=bugs.length-open.length;
+  const n=open.length||1;
+  const bar=SEV.map(s=>{const c=open.filter(b=>b.sev===s).length;return c?`<i style="width:${c/n*100}%;background:${SEVC[s]}" title="${s}: ${c}"></i>`:''}).join('');
+  const leg=SEV.map(s=>`<span><i class="sw" style="background:${SEVC[s]}"></i>${s} ${open.filter(b=>b.sev===s).length}</span>`).join('');
+  $('#figs').innerHTML=`<div class="fig"><b>${open.length}</b><span>open bugs</span></div><div class="fig"><b style="color:${hot?'var(--blk)':'inherit'}">${hot}</b><span>blocker or critical</span></div><div class="fig"><b>${rt}</b><span>waiting for retest</span></div><div class="fig"><b>${cl}</b><span>closed of ${bugs.length}</span></div><div class="sevbar" aria-hidden="true">${bar}</div><div class="legend">${leg}</div>`;
+}
+
+function card(b){
+  const cm=(b.comments||[]).length,an=(b.att||[]).length;
+  return `<button class="card" draggable="${canWrite}" data-k="${esc(b.key)}">
+  <div class="row"><span class="key">${esc(b.key)}</span>${sevTag(b.sev)}<span class="nw">${esc((b.pri||'').split(' ')[0])}</span>${b.reopen?`<span class="ro">Reopened ×${b.reopen}</span>`:''}</div>
+  <div class="ttl">${esc(b.title)}</div>
+  <div class="row"><span class="chip">${esc(b.mod)}</span>${cm?`<span>${cm} comment${cm>1?'s':''}</span>`:''}${an?`<span>${an} file${an>1?'s':''}</span>`:''}<span class="av${b.who?'':' none'}" title="${esc(b.who||'Unassigned')}">${esc(ini(b.who))}</span></div></button>`;
+}
+
+function render(){
+  figs();
+  $('#samp').hidden=!bugs.some(b=>b.sample)||!canWrite;
+  const whos=[...new Set(bugs.map(b=>b.who).filter(Boolean))].sort();
+  $('#fwho').innerHTML='<option value="">Anyone</option><option value="-">Unassigned</option>'+whos.map(w=>`<option${w===F.who?' selected':''}>${esc(w)}</option>`).join('');
+  $('#fwho').value=F.who;
+  const list=filtered();
+  if(view==='board'){
+    $('#view').innerHTML=`<div class="board">${ST.map(s=>{const it=list.filter(b=>b.status===s).sort((a,b)=>SEV.indexOf(a.sev)-SEV.indexOf(b.sev)||b.updated-a.updated);
+      return `<section class="col" data-s="${s}" aria-label="${s}"><h2>${s}<span>${it.length}</span></h2>${it.map(card).join('')||`<div class="empty">${bugs.length?'Nothing here'+(F.q||F.sev||F.mod||F.who?' for these filters':''):'No bugs yet'}</div>`}</section>`}).join('')}</div>`;
+  }else{
+    const k=sort.k,d=sort.d,ord={sev:SEV,status:ST,pri:PRI};
+    list.sort((a,b)=>{const x=ord[k]?ord[k].indexOf(a[k]):a[k]??'',y=ord[k]?ord[k].indexOf(b[k]):b[k]??'';return (x>y?1:x<y?-1:0)*d});
+    const H=[['n','Key'],['title','Title'],['sev','Severity'],['pri','Priority'],['status','Status'],['mod','Module'],['who','Assignee'],['updated','Updated']];
+    $('#view').innerHTML=list.length?`<div class="tw"><table class="stack"><thead><tr>${H.map(([key,l])=>`<th data-sort="${key}" aria-sort="${sort.k===key?(d>0?'ascending':'descending'):'none'}">${l}${sort.k===key?(d>0?' ↑':' ↓'):''}</th>`).join('')}</tr></thead><tbody>${list.map(b=>`<tr data-k="${esc(b.key)}" tabindex="0"><td data-l="Key" class="nw"><b>${esc(b.key)}</b></td><td data-l="Title">${esc(b.title)}</td><td data-l="Severity">${sevTag(b.sev)}</td><td data-l="Priority" class="nw">${esc(b.pri)}</td><td data-l="Status" class="nw">${esc(b.status)}</td><td data-l="Module">${esc(b.mod)}</td><td data-l="Assignee">${esc(b.who||'Unassigned')}</td><td data-l="Updated" class="nw">${ago(b.updated)}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">${bugs.length?'No bugs match these filters.':'No bugs yet. Press “New bug” to log the first one.'}</div>`;
+  }
+  if(cur&&cur!=='new'&&!$('#dr').hidden){const b=bugs.find(x=>x.key===cur);if(!b)close();else if(!$('#dr').contains(document.activeElement)||document.activeElement===$('#cls'))refreshSide(b)}
+}
+
+function field(n,l,v,t='input',hint=''){
+  const ro=canWrite?'':' disabled';
+  if(t==='ta')return `<label>${l}${hint?` <small>${hint}</small>`:''}<textarea name="${n}" id="f-${n}"${ro}>${esc(v)}</textarea></label>`;
+  return `<label>${l}${hint?` <small>${hint}</small>`:''}<input name="${n}" id="f-${n}" value="${esc(v)}"${ro}></label>`;
+}
+function sel(n,l,a,v){return `<label>${l}<select name="${n}" id="f-${n}"${canWrite?'':' disabled'}>${opts(a,v)}</select></label>`}
+
+function attHtml(){
+  return att.map((a,i)=>{
+    const blob='/_blob/'+encodeURIComponent(a.id);
+    const pic=a.k==='s'?`<img data-sid="${esc(a.id)}" alt="${esc(a.name)}">`:/^image\//.test(a.ct)?`<img src="${blob}" alt="${esc(a.name)}">`:`<a href="${blob}" target="_blank" rel="noopener">Open file</a>`;
+    return `<figure>${pic}<span style="overflow-wrap:anywhere">${esc(a.name)}</span>${canWrite?`<button type="button" class="x" data-rm="${i}">Remove</button>`:''}</figure>`}).join('');
+}
+function drawAtt(){const el=$('#att');if(!el)return;el.innerHTML=attHtml();el.querySelectorAll('img[data-sid]').forEach(async im=>{const d=await shot(im.dataset.sid);if(d)im.src=d;else im.alt='Screenshot not found'})}
+const okImg=d=>typeof d==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(d)?d:'';
+async function shot(id){
+  if(id in shots)return shots[id];
+  let d='';
+  if(dbh){try{const s=await dbh.doc('shots/'+id).get();d=s.exists?okImg(s.data().d):''}catch(e){}}
+  else{try{d=okImg((JSON.parse(localStorage.getItem(LSS)||'{}'))[id])}catch(e){}}
+  return shots[id]=d;
+}
+async function putShot(id,d,name){
+  shots[id]=d;
+  if(dbh){await dbh.doc('shots/'+id).set({d,name,at:Date.now(),by:me||''});return}
+  try{const all=JSON.parse(localStorage.getItem(LSS)||'{}');all[id]=d;localStorage.setItem(LSS,JSON.stringify(all))}catch(e){throw {code:'local_full'}}
+}
+function compress(file){
+  return new Promise((res,rej)=>{
+    const u=URL.createObjectURL(file),im=new Image();
+    im.onload=()=>{
+      URL.revokeObjectURL(u);
+      let max=1600,q=.82,out='';
+      for(let i=0;i<8;i++){
+        const s=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight));
+        const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*s));c.height=Math.max(1,Math.round(im.naturalHeight*s));
+        const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+        out=c.toDataURL('image/jpeg',q);
+        if(out.length<230000)return res(out);
+        if(q>.55)q-=.12;else max=Math.round(max*.8);
+      }
+      res(out.length<250000?out:'');
+    };
+    im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('unreadable'))};
+    im.src=u;
+  });
+}
+
+function open(key){
+  cur=key;delArm=false;
+  const b=key==='new'?{title:'',type:'Bug',sev:'Major',pri:'P3 Medium',status:'Open',mod:'Tickets',who:'',labels:[],env:'',desc:'',steps:'1. \n2. \n3. ',exp:'',act:''}:bugs.find(x=>x.key===key);
+  if(!b){cur=null;return}
+  att=[...(b.att||[])];
+  $('#dt').textContent=key==='new'?'New bug':b.key;
+  $('#dbody').innerHTML=`<form class="f" id="bf" novalidate style="display:grid;gap:16px">
+  ${field('title','Summary',b.title,'input','what is broken, in one line')}
+  <div class="g3">${sel('sev','Severity',SEV,b.sev)}${sel('pri','Priority',PRI,b.pri)}${sel('status','Status',ST,b.status)}</div>
+  <div class="g3">${sel('type','Type',TYPES,b.type)}${sel('mod','Module',MODS,b.mod)}${field('who','Assignee',b.who)}</div>
+  ${field('steps','Steps to reproduce',b.steps,'ta')}
+  ${field('exp','Expected result',b.exp,'ta')}
+  ${field('act','Actual result',b.act,'ta')}
+  ${field('desc','Notes',b.desc,'ta','console errors, frequency, workaround')}
+  <div class="g3" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">${field('env','Environment',b.env,'input','browser, OS, URL, account role')}${field('labels','Labels',(b.labels||[]).join(', '),'input','comma separated')}</div>
+  <div><div style="font-size:14px;font-weight:600;margin-bottom:6px">Screenshots and files</div><div class="att" id="att">${attHtml()}</div>
+  ${canWrite?`<div class="drop" id="dropz" style="margin-top:8px"><button type="button" class="btn ghost" id="addf">Add screenshots</button><input type="file" id="fin" class="vh" multiple accept="image/*${assets?',application/pdf,video/mp4,video/webm,text/plain':''}" tabindex="-1" aria-hidden="true"><span>or paste or drop an image here</span></div>`:''}</div>
+  <p class="err" id="ferr" role="alert"></p>
+  ${canWrite?`<div class="acts"><button class="btn go" type="submit">${key==='new'?'Create bug':'Save changes'}</button>${key==='new'?'<button class="btn ghost" type="button" id="cnl">Cancel</button>':''}</div>`:''}
+  </form><div id="side"></div>`;
+  if(key!=='new')refreshSide(b);
+  drawAtt();
+  $('#dr').hidden=false;$('#scrim').hidden=false;document.body.style.overflow='hidden';
+  if(key!=='new'&&location.hash!=='#'+key)location.hash=key;
+  setTimeout(()=>(key==='new'?$('#f-title'):$('#cls')).focus(),30);
+}
+
+function refreshSide(b){
+  const s=$('#side');if(!s)return;
+  s.innerHTML=`<div class="sec"><div class="acts" style="margin-top:6px"><button class="btn ghost" type="button" id="cp">Copy as text</button>${canWrite?`<button class="btn ghost" type="button" id="dup">Duplicate</button><button class="btn warn" type="button" id="dl">${delArm?'Confirm delete':'Delete'}</button>`:''}</div>
+  <p class="samp" style="margin:12px 0 0">Reported by ${esc(who(b.rep))} · ${ago(b.created)} · updated ${ago(b.updated)}</p>
+  <h3>Comments (${(b.comments||[]).length})</h3>${(b.comments||[]).map(c=>`<div class="cm"><b>${esc(who(c.by))}</b> <span class="samp" style="display:inline">${ago(c.at)}</span><p>${esc(c.t)}</p></div>`).join('')||'<p class="samp">No comments yet.</p>'}
+  ${canWrite?`<form class="f" id="cf" style="display:grid;gap:8px;margin-top:10px"><textarea id="ct" aria-label="Add a comment" placeholder="Add a comment, retest result or dev note"></textarea><div><button class="btn" type="submit">Comment</button></div></form>`:''}
+  <h3>Activity</h3><ul class="hist">${[...(b.hist||[])].reverse().map(h=>`<li><b>${esc(who(h.by))}</b> ${esc(h.t)} · ${ago(h.at)}</li>`).join('')}</ul></div>`;
+}
+
+function close(){
+  $('#dr').hidden=true;$('#scrim').hidden=true;document.body.style.overflow='';cur=null;
+  if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+}
+
+function readForm(){
+  const f=$('#bf'),g=n=>f.elements[n].value.trim();
+  return {title:g('title'),sev:g('sev'),pri:g('pri'),status:g('status'),type:g('type'),mod:g('mod'),who:g('who'),steps:g('steps'),exp:g('exp'),act:g('act'),desc:g('desc'),env:g('env'),labels:g('labels').split(',').map(s=>s.trim()).filter(Boolean)};
+}
+
+const LBL={title:'Summary',sev:'Severity',pri:'Priority',status:'Status',type:'Type',mod:'Module',who:'Assignee'};
+function changes(a,v){
+  const h=[],now=Date.now();
+  for(const k in LBL)if((a[k]||'')!==(v[k]||''))h.push({by:me,at:now,t:k==='title'?'changed the summary':`changed ${LBL[k].toLowerCase()}: ${a[k]||'none'} → ${v[k]||'none'}`});
+  const tx=['steps','exp','act','desc','env'].filter(k=>(a[k]||'')!==(v[k]||''));
+  if(tx.length)h.push({by:me,at:now,t:'edited '+tx.map(k=>({steps:'steps',exp:'expected result',act:'actual result',desc:'notes',env:'environment'})[k]).join(', ')});
+  if((a.labels||[]).join()!==(v.labels||[]).join())h.push({by:me,at:now,t:'changed labels'});
+  if((a.att||[]).length!==att.length)h.push({by:me,at:now,t:'updated files'});
+  return h;
+}
+const reopened=(from,to)=>(from==='Closed'||from==='Retest')&&(to==='Open'||to==='In progress');
+
+async function save(e){
+  e.preventDefault();
+  const v=readForm();
+  if(!v.title){$('#ferr').textContent='Add a one-line summary.';$('#f-title').focus();return}
+  if(v.steps.replace(/\d+\.\s*/g,'').trim().length<4){$('#ferr').textContent='Add steps so someone else can reproduce it.';$('#f-steps').focus();return}
+  const now=Date.now();
+  if(cur==='new'){
+    const n=bugs.reduce((m,b)=>Math.max(m,b.n||0),0)+1;
+    const b={key:'BUG-'+n,n,...v,att:[...att],comments:[],hist:[{by:me,at:now,t:'created the bug'}],rep:me,created:now,updated:now,reopen:0};
+    await put(b);toast(b.key+' created');close();
+  }else{
+    const a=bugs.find(x=>x.key===cur);if(!a)return;
+    const h=changes(a,v);
+    if(!h.length){toast('No changes to save');return}
+    const b={...a,...v,att:[...att],hist:[...(a.hist||[]),...h],updated:now,reopen:(a.reopen||0)+(reopened(a.status,v.status)?1:0)};
+    await put(b);toast(b.key+' saved');refreshSide(b);
+  }
+}
+
+async function move(key,to){
+  const a=bugs.find(x=>x.key===key);if(!a||a.status===to)return;
+  const now=Date.now();
+  const b={...a,status:to,updated:now,reopen:(a.reopen||0)+(reopened(a.status,to)?1:0),hist:[...(a.hist||[]),{by:me,at:now,t:`moved it ${a.status} → ${to}`}]};
+  await put(b);toast(`${key} moved to ${to}`,()=>put({...b,status:a.status,reopen:a.reopen||0,hist:[...b.hist,{by:me,at:Date.now(),t:`moved it back to ${a.status}`}]}));
+}
+
+function txt(b){
+  return `${b.key}: ${b.title}\nSeverity: ${b.sev} | Priority: ${b.pri} | Status: ${b.status}\nModule: ${b.mod} | Type: ${b.type} | Assignee: ${b.who||'Unassigned'}\nEnvironment: ${b.env||'-'}\n\nSteps to reproduce:\n${b.steps}\n\nExpected:\n${b.exp||'-'}\n\nActual:\n${b.act||'-'}${b.desc?'\n\nNotes:\n'+b.desc:''}`;
+}
+function csv(){
+  const H=['Key','Summary','Severity','Priority','Status','Type','Module','Assignee','Labels','Environment','Steps','Expected','Actual','Notes','Reopened','Created','Updated'];
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const iso=t=>t?new Date(t).toISOString():'';
+  return [H.join(','),...filtered().sort((a,b)=>a.n-b.n).map(b=>[b.key,b.title,b.sev,b.pri,b.status,b.type,b.mod,b.who,(b.labels||[]).join('; '),b.env,b.steps,b.exp,b.act,b.desc,b.reopen||0,iso(b.created),iso(b.updated)].map(q).join(','))].join('\n');
+}
+
+async function upload(files){
+  if(!files.length||!canWrite)return;
+  const z=$('#dropz'),err=$('#ferr');if(err)err.textContent='';
+  if(z)z.classList.add('busy');
+  let added=0;
+  for(const f of files){
+    const name=f.name&&f.name!=='image.png'?f.name:'screenshot-'+new Date().toISOString().slice(0,16).replace(/[T:]/g,'-')+'.jpg';
+    try{
+      toast('Adding '+name+'…');
+      if(/^image\/(png|jpe?g|webp|gif|bmp|heic|heif)/.test(f.type)||(!f.type&&/\.(png|jpe?g|webp|gif|heic)$/i.test(f.name||''))){
+        const d=await compress(f);
+        if(!d)throw {code:'too_big'};
+        const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+        await putShot(id,d,name);
+        att.push({k:'s',id,name,ct:'image/jpeg'});
+      }else if(assets){
+        if(f.size>20*1024*1024)throw {code:'too_large'};
+        const r=await assets.upload(f);
+        att.push({k:'a',id:r.id,name,ct:r.contentType||f.type});
+      }else throw {code:'type'};
+      added++;drawAtt();
+    }catch(e){
+      const c=e&&e.code;
+      const m=c==='type'?name+': only images can be attached here.':c==='too_large'?name+' is over 20 MB.':c==='too_big'?name+' is too large to store, even compressed.':c==='local_full'?'This browser is out of space for screenshots.':'Could not add '+name+(c?' ('+c+')':'')+'. Try again.';
+      if(err)err.textContent=m;else note(m);
+    }
+  }
+  if(z)z.classList.remove('busy');
+  if(added){
+    if(cur&&cur!=='new'){
+      const a=bugs.find(x=>x.key===cur);
+      if(a){const now=Date.now();await put({...a,att:[...att],updated:now,hist:[...(a.hist||[]),{by:me,at:now,t:`added ${added} screenshot${added>1?'s':''}`}]})}
+      toast(added+' file'+(added>1?'s':'')+' saved to '+cur);
+    }else toast(added+' file'+(added>1?'s':'')+' ready. Create the bug to save.');
+  }
+}
+async function persistAtt(msg){
+  if(!cur||cur==='new')return;
+  const a=bugs.find(x=>x.key===cur);if(!a)return;const now=Date.now();
+  await put({...a,att:[...att],updated:now,hist:[...(a.hist||[]),{by:me,at:now,t:msg}]});
+}
+
+async function resolveNames(){
+  if(!user)return;
+  const ids=[...new Set(bugs.flatMap(b=>[b.rep,...(b.comments||[]).map(c=>c.by),...(b.hist||[]).map(h=>h.by)]).filter(x=>x&&x!==me&&!(x in names)))];
+  if(!ids.length)return;
+  try{const ps=await user.profiles(ids);let ch=false;for(const id of ids){names[id]=(ps&&ps[id]&&ps[id].name)||'';ch=true}if(ch&&cur&&cur!=='new'){const b=bugs.find(x=>x.key===cur);if(b)refreshSide(b)}}catch(e){}
+}
+
+function applyPerm(){$('#new').hidden=!canWrite;if(!canWrite)note('You can view this bug desk. Ask the owner for Contributor access to log or change bugs.')}
+
+/* events */
+$('#q').addEventListener('input',e=>{F.q=e.target.value;render()});
+$('#fsev').innerHTML+=SEV.map(s=>`<option>${s}</option>`).join('');
+$('#fmod').innerHTML+=MODS.map(s=>`<option>${esc(s)}</option>`).join('');
+$('#fsev').addEventListener('change',e=>{F.sev=e.target.value;render()});
+$('#fmod').addEventListener('change',e=>{F.mod=e.target.value;render()});
+$('#fwho').addEventListener('change',e=>{F.who=e.target.value;render()});
+const setView=v=>{view=v;$('#vb').setAttribute('aria-pressed',v==='board');$('#vl').setAttribute('aria-pressed',v==='list');try{localStorage.setItem(LS+'-view',v)}catch(e){}render()};
+$('#vb').addEventListener('click',()=>setView('board'));
+$('#vl').addEventListener('click',()=>setView('list'));
+$('#new').addEventListener('click',()=>open('new'));
+$('#cls').addEventListener('click',close);
+$('#scrim').addEventListener('click',close);
+$('#tundo').addEventListener('click',()=>{const f=undo;$('#toast').hidden=true;undo=null;if(f)f()});
+const today=()=>new Date().toISOString().slice(0,10);
+async function saveFile(filename,data){
+  if(!dl){toast('Saving files is not available in this view. Open the page in a web browser to download.');return false}
+  try{await dl.save({filename,data});return true}
+  catch(e){
+    const c=e&&e.code;
+    if(c==='declined')return false;
+    toast(c==='host_unavailable'?'This app can’t save files. Open the page in a web browser to download.':c==='rate_limited'?'A save is already waiting for your OK.':'The file could not be saved'+(c?' ('+c+')':'')+'.');
+    return false;
+  }
+}
+$('#exp').addEventListener('click',()=>saveFile('CRM-bugs-'+today()+'.csv',new Blob(['﻿'+csv()],{type:'text/csv'})));
+
+const libs=['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'];
+let libP=null;
+function loadLibs(){
+  if(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API.autoTable)return Promise.resolve();
+  return libP=libP||libs.reduce((p,src)=>p.then(()=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('lib'));document.head.appendChild(s)})),Promise.resolve()).catch(e=>{libP=null;throw e});
+}
+const P=s=>String(s??'').replace(/→/g,'->').replace(/[·•]/g,'-').replace(/×/g,'x').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/…/g,'...').replace(/[–—]/g,'-').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g,'?');
+const pwho=id=>!id?'Team member':id===me?(myName||'Me'):(names[id]||'Team member');
+const pdate=t=>t?new Date(t).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'-';
+const SEVRGB={Blocker:[200,16,46],Critical:[232,89,12],Major:[47,95,196],Minor:[107,135,148],Trivial:[140,140,134]};
+function imgData(a){
+  if(a.k==='s')return shot(a.id);
+  if(!/^image\/(png|jpe?g)/.test(a.ct||''))return Promise.resolve('');
+  return fetch('/_blob/'+encodeURIComponent(a.id)).then(r=>r.ok?r.blob():null).then(b=>b?new Promise(res=>{const f=new FileReader();f.onload=()=>res(okImg(f.result));f.onerror=()=>res('');f.readAsDataURL(b)}):'').catch(()=>'');
+}
+const dims=d=>new Promise(res=>{const i=new Image();i.onload=()=>res([i.naturalWidth,i.naturalHeight]);i.onerror=()=>res([0,0]);i.src=d});
+
+async function buildPdf(list){
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({unit:'pt',format:'a4'});
+  const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=44,CW=W-2*M;
+  let y=M;
+  const need=h=>{if(y+h>H-M-10){doc.addPage();y=M}};
+  const after=()=>{y=doc.lastAutoTable.finalY+18};
+  const h2=t=>{need(40);doc.setFont('helvetica','bold');doc.setFontSize(14);doc.setTextColor(17);doc.text(P(t),M,y+12);doc.setDrawColor(17);doc.setLineWidth(1.2);doc.line(M,y+18,W-M,y+18);y+=32};
+  const head={fillColor:[17,17,17],textColor:255,fontStyle:'bold',fontSize:9};
+  const base={margin:{left:M,right:M,top:M,bottom:M+10},styles:{font:'helvetica',fontSize:9,cellPadding:5,lineColor:[207,207,202],lineWidth:.5,textColor:[17,17,17],overflow:'linebreak'},headStyles:head,alternateRowStyles:{fillColor:[244,244,241]}};
+  const sevCell=d=>{if(d.section==='body'&&d.column.dataKey==='sev'){const c=SEVRGB[d.cell.raw];if(c){d.cell.styles.textColor=c;d.cell.styles.fontStyle='bold'}}};
+  const filt=[F.sev&&'Severity: '+F.sev,F.mod&&'Module: '+F.mod,F.who&&'Assignee: '+(F.who==='-'?'Unassigned':F.who),F.q&&'Search: "'+F.q+'"'].filter(Boolean);
+
+  // cover band
+  doc.setFillColor(17,17,17);doc.rect(0,0,W,118,'F');
+  doc.setFillColor(255,230,0);doc.rect(M,34,8,48,'F');
+  doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(26);doc.text('CRM Bug Report',M+20,64);
+  doc.setFont('helvetica','normal');doc.setFontSize(10.5);doc.text(P('Support-ticket CRM testing  |  Generated '+pdate(Date.now())+(myName?'  |  by '+myName:'')),M+20,84);
+  y=146;
+  doc.setTextColor(17);doc.setFontSize(10);
+  doc.text(P('Scope: '+(filt.length?filt.join(', '):'All bugs')+'  ('+list.length+' bug'+(list.length===1?'':'s')+')'),M,y);y+=22;
+
+  // key figures
+  const open=list.filter(b=>b.status!=='Closed');
+  const fig=[[String(list.length),'Total bugs'],[String(open.length),'Open (not closed)'],[String(open.filter(b=>b.sev==='Blocker'||b.sev==='Critical').length),'Blocker / critical open'],[String(list.filter(b=>b.status==='Retest').length),'Waiting for retest'],[String(list.filter(b=>b.status==='Closed').length),'Closed']];
+  const fw=CW/fig.length;
+  fig.forEach(([n,l],i)=>{const x=M+i*fw;doc.setFillColor(234,234,230);doc.rect(x+2,y,fw-4,58,'F');doc.setFont('helvetica','bold');doc.setFontSize(22);doc.setTextColor(i===2&&+n?200:17,i===2&&+n?16:17,i===2&&+n?46:17);doc.text(n,x+12,y+28);doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(80);doc.text(l,x+12,y+46)});
+  y+=80;doc.setTextColor(17);
+
+  h2('1. Summary by severity and status');
+  doc.autoTable({...base,startY:y,head:[['Severity',...ST,'Total']],body:[...SEV.map(s=>{const r=list.filter(b=>b.sev===s);return [s,...ST.map(t=>String(r.filter(b=>b.status===t).length)),String(r.length)]}),['Total',...ST.map(t=>String(list.filter(b=>b.status===t).length)),String(list.length)]],
+    columnStyles:{0:{fontStyle:'bold'}},didParseCell:d=>{if(d.section==='body'&&d.column.index===0){const c=SEVRGB[d.cell.raw];if(c)d.cell.styles.textColor=c}if(d.section==='body'&&d.row.index===SEV.length){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=[228,228,224]}if(d.column.index>0)d.cell.styles.halign='right'}});
+  after();
+
+  h2('2. Summary by module');
+  const mods=MODS.filter(m=>list.some(b=>b.mod===m));
+  doc.autoTable({...base,startY:y,head:[['Module','Open','Blocker / critical open','Closed','Total']],body:mods.length?mods.map(m=>{const r=list.filter(b=>b.mod===m),o=r.filter(b=>b.status!=='Closed');return [m,String(o.length),String(o.filter(b=>b.sev==='Blocker'||b.sev==='Critical').length),String(r.length-o.length),String(r.length)]}):[['No bugs','','','','']],
+    didParseCell:d=>{if(d.column.index>0)d.cell.styles.halign='right'}});
+  after();
+
+  h2('3. Bug list');
+  const sorted=[...list].sort((a,b)=>SEV.indexOf(a.sev)-SEV.indexOf(b.sev)||a.n-b.n);
+  doc.autoTable({...base,startY:y,head:[{key:'Key',title:'Summary',sev:'Severity',pri:'Priority',status:'Status',mod:'Module',who:'Assignee'}],
+    body:sorted.map(b=>({key:b.key,title:P(b.title),sev:b.sev,pri:b.pri,status:b.status,mod:P(b.mod),who:P(b.who||'Unassigned')})),
+    columns:[{dataKey:'key'},{dataKey:'title'},{dataKey:'sev'},{dataKey:'pri'},{dataKey:'status'},{dataKey:'mod'},{dataKey:'who'}],
+    columnStyles:{key:{cellWidth:48,fontStyle:'bold'},title:{cellWidth:'auto'},sev:{cellWidth:54},pri:{cellWidth:58},status:{cellWidth:56},mod:{cellWidth:70},who:{cellWidth:62}},didParseCell:sevCell});
+
+  // details
+  doc.addPage();y=M;
+  h2('4. Bug details');
+  const para=(label,text)=>{
+    text=P(text).trim();if(!text)return;
+    need(34);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(17);doc.text(label,M,y+10);y+=18;
+    doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(40);
+    for(const ln of doc.splitTextToSize(text,CW)){need(14);doc.text(ln,M,y+9);y+=13.5}
+    y+=8;
+  };
+  for(let i=0;i<sorted.length;i++){
+    const b=sorted[i];
+    need(170);
+    if(i>0){doc.setDrawColor(207,207,202);doc.setLineWidth(.6);doc.line(M,y,W-M,y);y+=16}
+    const c=SEVRGB[b.sev]||[120,120,120];
+    doc.setFillColor(...c);doc.rect(M,y,5,30,'F');
+    doc.setFont('helvetica','bold');doc.setFontSize(13.5);doc.setTextColor(17);
+    const tl=doc.splitTextToSize(P(b.key+'  '+b.title),CW-14);
+    tl.forEach((ln,j)=>doc.text(ln,M+14,y+12+j*17));y+=Math.max(34,tl.length*17+10);
+    doc.autoTable({...base,startY:y,theme:'grid',styles:{...base.styles,fontSize:8.5,cellPadding:4},alternateRowStyles:{},showHead:'never',
+      body:[['Severity',b.sev,'Priority',b.pri,'Status',b.status],['Type',b.type,'Module',P(b.mod),'Assignee',P(b.who||'Unassigned')],['Reported by',pwho(b.rep),'Created',pdate(b.created),'Updated',pdate(b.updated)],['Environment',{content:P(b.env||'-'),colSpan:3},'Reopened',String(b.reopen||0)],['Labels',{content:P((b.labels||[]).join(', ')||'-'),colSpan:5}]],
+      columnStyles:{0:{fontStyle:'bold',fillColor:[234,234,230],cellWidth:68},2:{fontStyle:'bold',fillColor:[234,234,230],cellWidth:56},4:{fontStyle:'bold',fillColor:[234,234,230],cellWidth:56}},
+      didParseCell:d=>{if(d.row.index===0&&d.column.index===1){d.cell.styles.textColor=c;d.cell.styles.fontStyle='bold'}}});
+    after();
+    para('Steps to reproduce',b.steps);
+    para('Expected result',b.exp);
+    para('Actual result',b.act);
+    para('Notes',b.desc);
+    const pics=(b.att||[]).filter(a=>a.k==='s'||/^image\//.test(a.ct||''));
+    const others=(b.att||[]).filter(a=>!pics.includes(a));
+    if(pics.length){
+      need(30);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(17);doc.text('Screenshots ('+pics.length+')',M,y+10);y+=20;
+      for(const a of pics){
+        const d=await imgData(a);
+        if(!d){doc.setFont('helvetica','italic');doc.setFontSize(9);doc.text(P(a.name+' (could not be loaded)'),M,y+9);y+=16;continue}
+        const [iw,ih]=await dims(d);if(!iw)continue;
+        let w=Math.min(CW,iw),h=w*ih/iw;const maxH=Math.min(360,H-2*M-40);if(h>maxH){h=maxH;w=h*iw/ih}
+        need(h+24);
+        try{doc.addImage(d,/png/.test(d.slice(0,20))?'PNG':'JPEG',M,y,w,h);doc.setDrawColor(207,207,202);doc.rect(M,y,w,h)}catch(e){}
+        y+=h+4;doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(90);doc.text(P(a.name),M,y+9);y+=20;
+      }
+    }
+    if(others.length)para('Other files',others.map(a=>a.name).join(', '));
+    if((b.comments||[]).length){
+      need(40);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(17);doc.text('Comments ('+b.comments.length+')',M,y+10);y+=16;
+      doc.autoTable({...base,startY:y,styles:{...base.styles,fontSize:8.5},head:[['By','When','Comment']],body:b.comments.map(x=>[pwho(x.by),pdate(x.at),P(x.t)]),columnStyles:{0:{cellWidth:80},1:{cellWidth:104}}});
+      after();
+    }
+    if((b.hist||[]).length){
+      need(40);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(17);doc.text('Activity',M,y+10);y+=16;
+      doc.autoTable({...base,startY:y,styles:{...base.styles,fontSize:8,cellPadding:3.5},headStyles:{...head,fontSize:8},head:[['By','When','Change']],body:b.hist.map(x=>[pwho(x.by),pdate(x.at),P(x.t)]),columnStyles:{0:{cellWidth:80},1:{cellWidth:104}}});
+      after();
+    }
+    y+=6;
+  }
+  if(!sorted.length){doc.setFontSize(10);doc.text('No bugs in this report.',M,y+10)}
+
+  const n=doc.getNumberOfPages();
+  for(let p=1;p<=n;p++){doc.setPage(p);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(120);doc.setDrawColor(207,207,202);doc.setLineWidth(.5);doc.line(M,H-30,W-M,H-30);doc.text('CRM Bug Report  |  '+today(),M,H-18);doc.text('Page '+p+' of '+n,W-M,H-18,{align:'right'})}
+  return doc.output('blob');
+}
+$('#pdf').addEventListener('click',async()=>{
+  const btn=$('#pdf');if(btn.disabled)return;
+  const list=filtered();
+  if(!list.length){toast('No bugs to export with these filters.');return}
+  btn.disabled=true;btn.textContent='Building PDF…';
+  try{await loadLibs();const blob=await buildPdf(list);btn.textContent='Export PDF';btn.disabled=false;if(await saveFile('CRM-bug-report-'+today()+'.pdf',blob))toast('PDF report saved')}
+  catch(e){toast(e&&e.message==='lib'?'Could not load the PDF maker. Check your connection and try again.':'The PDF could not be built. Try again.')}
+  finally{btn.textContent='Export PDF';btn.disabled=false}
+});
+$('#clrs').addEventListener('click',async()=>{const s=bugs.filter(b=>b.sample);for(const b of s)await del(b.key);toast(s.length+' sample bugs removed',async()=>{for(const b of s)await put(b)})});
+
+$('#view').addEventListener('click',e=>{
+  const th=e.target.closest('th[data-sort]');
+  if(th){const k=th.dataset.sort;sort=sort.k===k?{k,d:-sort.d}:{k,d:1};render();return}
+  const c=e.target.closest('[data-k]');if(c)open(c.dataset.k);
+});
+$('#view').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('tr[data-k]');if(r)open(r.dataset.k)}});
+$('#view').addEventListener('dragstart',e=>{const c=e.target.closest('.card');if(!c||!canWrite)return;e.dataTransfer.setData('text/plain',c.dataset.k);e.dataTransfer.effectAllowed='move';c.classList.add('dragging')});
+$('#view').addEventListener('dragend',e=>{const c=e.target.closest('.card');if(c)c.classList.remove('dragging');document.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'))});
+$('#view').addEventListener('dragover',e=>{const c=e.target.closest('.col');if(!c)return;e.preventDefault();document.querySelectorAll('.col.over').forEach(x=>x!==c&&x.classList.remove('over'));c.classList.add('over')});
+$('#view').addEventListener('drop',e=>{const c=e.target.closest('.col');if(!c)return;e.preventDefault();c.classList.remove('over');const k=e.dataTransfer.getData('text/plain');if(k)move(k,c.dataset.s)});
+
+$('#dbody').addEventListener('submit',async e=>{
+  if(e.target.id==='bf')return save(e);
+  if(e.target.id==='cf'){
+    e.preventDefault();const t=$('#ct').value.trim();if(!t)return;
+    const a=bugs.find(x=>x.key===cur);if(!a)return;const now=Date.now();
+    const b={...a,comments:[...(a.comments||[]),{by:me,at:now,t}],hist:[...(a.hist||[]),{by:me,at:now,t:'commented'}],updated:now};
+    $('#ct').value='';await put(b);refreshSide(b);
+  }
+});
+$('#dbody').addEventListener('click',async e=>{
+  const t=e.target;
+  if(t.dataset.rm!==undefined){const r=att.splice(+t.dataset.rm,1)[0];drawAtt();await persistAtt('removed '+(r&&r.name||'a file'));return}
+  if(t.id==='addf'){$('#fin').click();return}
+  if(t.tagName==='IMG'&&t.closest('#att')&&t.src){$('#lbi').src=t.src;$('#lb').hidden=false;return}
+  if(t.id==='cnl'){close();return}
+  const b=bugs.find(x=>x.key===cur);if(!b)return;
+  if(t.id==='cp'){try{await navigator.clipboard.writeText(txt(b));toast('Copied '+b.key)}catch(err){toast('Copy was blocked by the browser.')}}
+  if(t.id==='dup'){open('new');const f=$('#bf');for(const k of ['sev','pri','type','mod','who','steps','exp','act','desc','env'])f.elements[k].value=b[k]||'';f.elements.title.value='Copy of '+b.title;f.elements.labels.value=(b.labels||[]).join(', ')}
+  if(t.id==='dl'){
+    if(!delArm){delArm=true;t.textContent='Confirm delete';return}
+    const copy=b;close();await del(copy.key);toast(copy.key+' deleted',()=>put(copy));
+  }
+});
+$('#dbody').addEventListener('change',e=>{if(e.target.id==='fin'){upload([...e.target.files]);e.target.value=''}});
+$('#dbody').addEventListener('dragover',e=>{if(e.target.closest('#dropz')){e.preventDefault();e.target.closest('#dropz').style.borderColor='var(--ink)'}});
+$('#dbody').addEventListener('dragleave',e=>{const z=e.target.closest('#dropz');if(z)z.style.borderColor=''});
+$('#dbody').addEventListener('drop',e=>{const z=e.target.closest('#dropz');if(!z)return;e.preventDefault();z.style.borderColor='';upload([...(e.dataTransfer?.files||[])])});
+$('#lb').addEventListener('click',()=>{$('#lb').hidden=true;$('#lbi').removeAttribute('src')});
+$('#dbody').addEventListener('paste',e=>{if(!canWrite)return;const fs=[...(e.clipboardData?.files||[])].filter(f=>/^image\//.test(f.type));if(fs.length){e.preventDefault();upload(fs)}});
+document.addEventListener('keydown',e=>{
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'');
+  if(e.key==='Escape'&&!$('#lb').hidden){$('#lb').hidden=true;return}
+  if(e.key==='Escape'&&!$('#dr').hidden){close();return}
+  if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==='/'){e.preventDefault();$('#q').focus()}
+  if(e.key==='c'&&canWrite&&$('#dr').hidden){e.preventDefault();open('new')}
+});
+addEventListener('hashchange',()=>{const k=location.hash.slice(1);if(k&&bugs.some(b=>b.key===k)&&cur!==k)open(k)});
+
+/* boot */
+try{const v=localStorage.getItem(LS+'-view');if(v==='list'){view='list';$('#vb').setAttribute('aria-pressed','false');$('#vl').setAttribute('aria-pressed','true')}}catch(e){}
+render();
+async function boot(){
+  const use=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
+  const [d,u,a,w]=await Promise.all([use('db'),use('user'),use('assets'),use('downloads')]);
+  user=u;assets=a;dl=w;
+  if(user){try{me=await user.id()}catch(e){}try{const p=await user.me();myName=(p&&p.name)||''}catch(e){}try{const c=await user.can('data.write');canWrite=c!==false}catch(e){}}
+  if(!d){
+    local=true;me=me||'local';bugs=lsLoad();
+    note('Shared saving is unavailable here, so bugs are saved in this browser only.');render();applyPerm();
+    if(location.hash.length>1)open(location.hash.slice(1));return;
+  }
+  dbh=d;col=d.collection('bugs');applyPerm();
+  let first=true;
+  const timer=setTimeout(()=>note(bugs.length?'Can’t reach the bug store right now. What you see may be out of date.':'Can’t reach the bug store yet. Still trying…'),10000);
+  col.onSnapshot(s=>{
+    bugs=s.docs.map(x=>({...x.data()}));
+    if(!s.metadata.fromCache){clearTimeout(timer);if(canWrite)note('')}
+    render();resolveNames();
+    if(first&&location.hash.length>1){first=false;open(location.hash.slice(1))}
+  },e=>{clearTimeout(timer);note('Live updates stopped'+(e&&e.code?' ('+e.code+')':'')+'. Reload the page to reconnect.')});
+}
+boot();
+}
+</script>
+</body>
+</html>
