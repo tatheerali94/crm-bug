@@ -127,6 +127,8 @@ label small{font-weight:400;color:var(--mute)}
   </div>
   <button class="btn" id="pdf">Export PDF</button>
   <button class="btn ghost" id="exp">CSV</button>
+  <button class="btn ghost" id="bak">Backup</button>
+  <button class="btn ghost" id="rst">Restore</button><input type="file" id="rin" class="vh" accept="application/json,.json" tabindex="-1" aria-hidden="true">
   <button class="btn go" id="new">+ New bug</button>
 </div>
 <main class="band">
@@ -152,7 +154,7 @@ const TYPES=['Bug','UI issue','Performance','Security','Data issue','Improvement
 const MODS=['Tickets','Customers & contacts','Login & roles','Search & filters','Notifications','Dashboard & reports','Forms & validation','Other'];
 const LS='crm-bugdesk-v1';
 let bugs=[],col=null,dbh=null,user=null,me=null,myName='',canWrite=true,assets=null,dl=null,local=false;
-const shots={};const LSS=LS+'-shots';
+const shots={};const LSS=LS+'-shots';const standalone=!(window.claude&&window.claude.use);
 let names={},view='board',sort={k:'n',d:-1},cur=null,att=[],undo=null,tt=null,delArm=false;
 const F={q:'',sev:'',mod:'',who:''};
 
@@ -434,7 +436,11 @@ $('#scrim').addEventListener('click',close);
 $('#tundo').addEventListener('click',()=>{const f=undo;$('#toast').hidden=true;undo=null;if(f)f()});
 const today=()=>new Date().toISOString().slice(0,10);
 async function saveFile(filename,data){
-  if(!dl){toast('Saving files is not available in this view. Open the page in a web browser to download.');return false}
+  if(!dl){
+    if(!standalone){toast('Downloads are off in this view. Open the page signed in at claude.ai in Chrome or Safari, then try again.');return false}
+    try{const b=data instanceof Blob?data:new Blob([data]);const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);return true}
+    catch(e){toast('Your browser blocked the download.');return false}
+  }
   try{await dl.save({filename,data});return true}
   catch(e){
     const c=e&&e.code;
@@ -445,6 +451,32 @@ async function saveFile(filename,data){
 }
 $('#exp').addEventListener('click',()=>saveFile('CRM-bugs-'+today()+'.csv',new Blob(['﻿'+csv()],{type:'text/csv'})));
 
+$('#bak').addEventListener('click',async()=>{
+  const ids=[...new Set(bugs.flatMap(b=>(b.att||[]).filter(a=>a.k==='s').map(a=>a.id)))];
+  const sh={};for(const id of ids){const d=await shot(id);if(d)sh[id]=d}
+  const data=JSON.stringify({app:'crm-bugdesk',v:1,at:Date.now(),bugs,shots:sh});
+  if(await saveFile('CRM-bugs-backup-'+today()+'.json',new Blob([data],{type:'application/json'})))toast('Backup saved: '+bugs.length+' bugs');
+});
+$('#rst').addEventListener('click',()=>{if(!canWrite){toast('You can only view this bug desk.');return}$('#rin').click()});
+$('#rin').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  let j;try{j=JSON.parse(await f.text())}catch(err){toast('That file is not a Bug Desk backup.');return}
+  if(!j||j.app!=='crm-bugdesk'||!Array.isArray(j.bugs)){toast('That file is not a Bug Desk backup.');return}
+  const T=v=>typeof v==='string'?v.slice(0,20000):'';
+  let added=0,updated=0,skipped=0;
+  for(const [id,d] of Object.entries(j.shots||{})){if(/^[A-Za-z0-9]{1,40}$/.test(id)&&okImg(d)&&!shots[id]){try{await putShot(id,d,'restored')}catch(err){}}}
+  for(const r of j.bugs){
+    if(!r||typeof r.key!=='string'||!/^BUG-\d{1,6}$/.test(r.key))continue;
+    const b={key:r.key,n:+r.key.slice(4),title:T(r.title),sev:SEV.includes(r.sev)?r.sev:'Major',pri:PRI.includes(r.pri)?r.pri:'P3 Medium',status:ST.includes(r.status)?r.status:'Open',type:TYPES.includes(r.type)?r.type:'Bug',mod:MODS.includes(r.mod)?r.mod:'Other',who:T(r.who),steps:T(r.steps),exp:T(r.exp),act:T(r.act),desc:T(r.desc),env:T(r.env),
+      labels:Array.isArray(r.labels)?r.labels.filter(x=>typeof x==='string').slice(0,20):[],att:Array.isArray(r.att)?r.att.filter(a=>a&&typeof a.id==='string'):[],comments:Array.isArray(r.comments)?r.comments.filter(c=>c&&typeof c.t==='string'):[],hist:Array.isArray(r.hist)?r.hist.filter(h=>h&&typeof h.t==='string'):[],
+      rep:typeof r.rep==='string'?r.rep:'',created:+r.created||Date.now(),updated:+r.updated||Date.now(),reopen:+r.reopen||0};
+    if(r.sample)b.sample=true;
+    const ex=bugs.find(x=>x.key===b.key);
+    if(ex&&(ex.updated||0)>=b.updated){skipped++;continue}
+    await put(b);ex?updated++:added++;
+  }
+  toast(`Restore done: ${added} added, ${updated} updated, ${skipped} kept as is`);
+});
 const libs=['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'];
 let libP=null;
 function loadLibs(){
@@ -641,7 +673,7 @@ async function boot(){
   if(user){try{me=await user.id()}catch(e){}try{const p=await user.me();myName=(p&&p.name)||''}catch(e){}try{const c=await user.can('data.write');canWrite=c!==false}catch(e){}}
   if(!d){
     local=true;me=me||'local';bugs=lsLoad();
-    note('Shared saving is unavailable here, so bugs are saved in this browser only.');render();applyPerm();
+    note(standalone?'Bugs are saved in this browser only. Use Backup to keep a copy or move them to another device, and Restore to load one.':'Not connected to your saved bugs, so shared bugs and PDF download are off. Open this page signed in at claude.ai in Chrome or Safari, then reload. Anything added here stays in this browser only.');render();applyPerm();
     if(location.hash.length>1)open(location.hash.slice(1));return;
   }
   dbh=d;col=d.collection('bugs');applyPerm();
